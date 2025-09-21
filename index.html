@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Крестики-нолики</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background: linear-gradient(to bottom, #74ebd5, #acb6e5);
+            font-family: 'Segoe UI', Arial, sans-serif;
+        }
+        canvas {
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+            background: linear-gradient(to bottom, #ffffff, #e6e6e6);
+        }
+        #status {
+            text-align: center;
+            margin-top: 15px;
+            font-size: 20px;
+            color: #333;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.1);
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out;
+        }
+        #status.visible {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+<canvas id="gameCanvas" width="300" height="400"></canvas>
+<div id="status">Кликните для хода</div>
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const CELL_SIZE = 100;
+    const LINE_WIDTH = 8;
+    const WIDTH = 300;
+    const HEIGHT = 400;
+    let board = Array(9).fill(0); // 0 - пусто, 1 - X, 2 - O
+    let animations = []; // [index, symbol, progress]
+    let winLine = null;
+    let gameOver = false;
+    let statusMessage = "Кликните для хода";
+    let score = { player: 0, computer: 0, draws: 0 };
+    const statusDiv = document.getElementById('status');
+    let hoverCell = null;
+
+    function drawBoard() {
+        // Градиентный фон
+        ctx.fillStyle = canvas.style.background;
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = LINE_WIDTH;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+        ctx.shadowBlur = 5;
+        // Горизонтальные линии
+        ctx.beginPath();
+        ctx.moveTo(10, CELL_SIZE);
+        ctx.lineTo(WIDTH - 10, CELL_SIZE);
+        ctx.moveTo(10, 2 * CELL_SIZE);
+        ctx.lineTo(WIDTH - 10, 2 * CELL_SIZE);
+        ctx.stroke();
+        // Вертикальные линии
+        ctx.moveTo(CELL_SIZE, 10);
+        ctx.lineTo(CELL_SIZE, 3 * CELL_SIZE - 10);
+        ctx.moveTo(2 * CELL_SIZE, 10);
+        ctx.lineTo(2 * CELL_SIZE, 3 * CELL_SIZE - 10);
+        ctx.stroke();
+        ctx.shadowBlur = 0; // Отключаем тень для других элементов
+        // Кнопка рестарта
+        ctx.fillStyle = gameOver ? '#4CAF50' : '#2196F3';
+        ctx.beginPath();
+        ctx.roundRect(90, 330, 120, 40, 10);
+        ctx.fill();
+        ctx.fillStyle = 'white';
+        ctx.font = '22px Segoe UI';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Restart', 150, 350);
+        // Счёт
+        ctx.fillStyle = '#333';
+        ctx.font = '18px Segoe UI';
+        ctx.fillText(`Игрок: ${score.player} | Комп: ${score.computer} | Ничьи: ${score.draws}`, 150, 30);
+    }
+
+    function drawSymbols() {
+        // Подсветка клетки при наведении
+        if (hoverCell !== null && board[hoverCell] === 0 && !gameOver) {
+            const x = (hoverCell % 3) * CELL_SIZE;
+            const y = Math.floor(hoverCell / 3) * CELL_SIZE;
+            ctx.fillStyle = 'rgba(0, 255, 0, 0.2)';
+            ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+        }
+        // Статичные символы
+        for (let i = 0; i < 9; i++) {
+            const x = (i % 3) * CELL_SIZE + CELL_SIZE / 2;
+            const y = Math.floor(i / 3) * CELL_SIZE + CELL_SIZE / 2;
+            if (board[i] === 1) { // X
+                ctx.strokeStyle = '#e91e63';
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.moveTo(x - 40, y - 40);
+                ctx.lineTo(x + 40, y + 40);
+                ctx.moveTo(x + 40, y - 40);
+                ctx.lineTo(x - 40, y + 40);
+                ctx.stroke();
+            } else if (board[i] === 2) { // O
+                ctx.strokeStyle = '#2196F3';
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.arc(x, y, 40, 0, 2 * Math.PI);
+                ctx.stroke();
+            }
+        }
+        // Анимированные символы
+        for (let i = animations.length - 1; i >= 0; i--) {
+            const [index, symbol, progress] = animations[i];
+            const x = (index % 3) * CELL_SIZE + CELL_SIZE / 2;
+            const y = Math.floor(index / 3) * CELL_SIZE + CELL_SIZE / 2;
+            const scale = progress; // Масштаб от 0 до 1
+            const angle = progress * Math.PI / 2; // Поворот до 90 градусов
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(scale, scale);
+            ctx.rotate(angle);
+            if (symbol === 1) { // X
+                ctx.strokeStyle = '#e91e63';
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.moveTo(-40, -40);
+                ctx.lineTo(40, 40);
+                ctx.moveTo(40, -40);
+                ctx.lineTo(-40, 40);
+                ctx.stroke();
+            } else if (symbol === 2) { // O
+                ctx.strokeStyle = '#2196F3';
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.arc(0, 0, 40, 0, 2 * Math.PI);
+                ctx.stroke();
+            }
+            ctx.restore();
+            animations[i][2] += 0.05; // Медленнее для красоты
+            if (animations[i][2] >= 1) {
+                animations.splice(i, 1);
+            }
+        }
+    }
+
+    function drawWinLine() {
+        if (winLine) {
+            const [start, end] = winLine;
+            const pulse = 0.8 + 0.2 * Math.sin(Date.now() / 200); // Пульсация
+            ctx.strokeStyle = '#4CAF50';
+            ctx.lineWidth = 8 * pulse;
+            ctx.beginPath();
+            ctx.moveTo(start[0], start[1]);
+            ctx.lineTo(end[0], end[1]);
+            ctx.stroke();
+        }
+    }
+
+    function checkWinner(player) {
+        const winCombinations = [
+            [[0, 1, 2], [50, 50, 250, 50]], // Горизонтали
+            [[3, 4, 5], [50, 150, 250, 150]],
+            [[6, 7, 8], [50, 250, 250, 250]],
+            [[0, 3, 6], [50, 50, 50, 250]], // Вертикали
+            [[1, 4, 7], [150, 50, 150, 250]],
+            [[2, 5, 8], [250, 50, 250, 250]],
+            [[0, 4, 8], [50, 50, 250, 250]], // Диагонали
+            [[2, 4, 6], [250, 50, 50, 250]]
+        ];
+        for (const [combo, line] of winCombinations) {
+            if (board[combo[0]] === player && board[combo[1]] === player && board[combo[2]] === player) {
+                winLine = [[line[0], line[1]], [line[2], line[3]]];
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function isBoardFull() {
+        return board.every(cell => cell !== 0);
+    }
+
+    function minimax(board, depth, isMaximizing) {
+        if (checkWinner(2)) return 10 - depth; // Компьютер
+        if (checkWinner(1)) return -10 + depth; // Игрок
+        if (isBoardFull()) return 0; // Ничья
+
+        if (isMaximizing) {
+            let bestScore = -Infinity;
+            for (let i = 0; i < 9; i++) {
+                if (board[i] === 0) {
+                    board[i] = 2;
+                    const score = minimax(board, depth + 1, false);
+                    board[i] = 0;
+                    bestScore = Math.max(bestScore, score);
+                }
+            }
+            return bestScore;
+        } else {
+            let bestScore = Infinity;
+            for (let i = 0; i < 9; i++) {
+                if (board[i] === 0) {
+                    board[i] = 1;
+                    const score = minimax(board, depth + 1, true);
+                    board[i] = 0;
+                    bestScore = Math.min(bestScore, score);
+                }
+            }
+            return bestScore;
+        }
+    }
+
+    function computerMove() {
+        console.log("Ход компьютера...");
+        let bestScore = -Infinity;
+        let bestMove = -1;
+        for (let i = 0; i < 9; i++) {
+            if (board[i] === 0) {
+                board[i] = 2;
+                const score = minimax(board, 0, false);
+                board[i] = 0;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestMove = i;
+                }
+            }
+        }
+        if (bestMove !== -1) {
+            board[bestMove] = 2;
+            animations.push([bestMove, 2, 0]);
+            console.log(`Компьютер выбрал клетку ${bestMove}`);
+        }
+    }
+
+    function getCell(x, y) {
+        const row = Math.floor(y / CELL_SIZE);
+        const col = Math.floor(x / CELL_SIZE);
+        if (row >= 0 && row < 3 && col >= 0 && col < 3) {
+            return row * 3 + col;
+        }
+        return null;
+    }
+
+    function isRestartButtonClicked(x, y) {
+        return x >= 90 && x <= 210 && y >= 330 && y <= 370;
+    }
+
+    function resetGame() {
+        console.log("Игра перезапущена");
+        board = Array(9).fill(0);
+        gameOver = false;
+        winLine = null;
+        animations = [];
+        statusMessage = "Кликните для хода";
+        statusDiv.textContent = statusMessage;
+        statusDiv.classList.add('visible');
+        drawBoard();
+        drawSymbols();
+        drawWinLine();
+    }
+
+    function animate() {
+        drawBoard();
+        drawSymbols();
+        drawWinLine();
+        requestAnimationFrame(animate);
+    }
+
+    canvas.addEventListener('mousemove', (event) => {
+        if (gameOver) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = event.offsetX;
+        const y = event.offsetY;
+        const cell = getCell(x, y);
+        hoverCell = (cell !== null && board[cell] === 0) ? cell : null;
+    });
+
+    canvas.addEventListener('click', (event) => {
+        console.log("Клик по канвасу", event);
+        const rect = canvas.getBoundingClientRect();
+        const x = event.offsetX;
+        const y = event.offsetY;
+        console.log(`Координаты клика: x=${x}, y=${y}`);
+
+        if (isRestartButtonClicked(x, y)) {
+            resetGame();
+            return;
+        }
+
+        if (gameOver) {
+            console.log("Игра окончена, клики игнорируются (кроме рестарта)");
+            return;
+        }
+
+        const cell = getCell(x, y);
+        if (cell !== null && board[cell] === 0) {
+            console.log(`Игрок выбрал клетку ${cell}`);
+            board[cell] = 1;
+            animations.push([cell, 1, 0]);
+            statusDiv.classList.remove('visible');
+            setTimeout(() => {
+                statusDiv.textContent = statusMessage;
+                statusDiv.classList.add('visible');
+            }, 100);
+
+            if (checkWinner(1)) {
+                statusMessage = "Вы выиграли! Кликните Restart";
+                score.player++;
+                gameOver = true;
+                console.log("Игрок выиграл (маловероятно)");
+            } else if (isBoardFull()) {
+                statusMessage = "Ничья! Кликните Restart";
+                score.draws++;
+                gameOver = true;
+                console.log("Ничья");
+            } else {
+                computerMove();
+                if (checkWinner(2)) {
+                    statusMessage = "Компьютер выиграл! Кликните Restart";
+                    score.computer++;
+                    gameOver = true;
+                    console.log("Компьютер выиграл");
+                } else if (isBoardFull()) {
+                    statusMessage = "Ничья! Кликните Restart";
+                    score.draws++;
+                    gameOver = true;
+                    console.log("Ничья");
+                }
+            }
+            statusDiv.textContent = statusMessage;
+            statusDiv.classList.remove('visible');
+            setTimeout(() => statusDiv.classList.add('visible'), 100);
+        } else {
+            console.log("Недопустимый ход: клетка занята или вне поля");
+        }
+    });
+
+    // Поддержка roundRect для старых браузеров
+    if (!ctx.roundRect) {
+        ctx.roundRect = function(x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+        };
+    }
+
+    // Инициализация
+    console.log("Инициализация игры...");
+    drawBoard();
+    drawSymbols();
+    statusDiv.classList.add('visible');
+    animate();
+</script>
+</body>
+</html>
